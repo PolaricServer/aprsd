@@ -97,7 +97,7 @@ public abstract class MailBox {
     }
  
  
-    protected static AprsServerConfig _api;
+    protected static AprsServerConfig _conf;
     private List<String> _addr = new LinkedList<String>();
     private static Map<String, MailBox> _addressMapping = new HashMap<String, MailBox>();
     private static int _nuserboxes = 0;
@@ -121,10 +121,10 @@ public abstract class MailBox {
         private String _uid;
         private PubSub _psub; 
     
-        public User(ServerConfig api, String uid) {
+        public User(ServerConfig conf, String uid) {
             _uid = uid;
             _nuserboxes++;
-            _psub = (PubSub) _api.getWebserver().pubSub();
+            _psub = (PubSub) _conf.getWebserver().pubSub();
             _psub.createRoom("messages:"+uid, Message.class); 
             _psub.createRoom("msgstatus:"+uid, Status.class);
             _psub.createRoom("msgdelete:"+uid, null);
@@ -165,14 +165,14 @@ public abstract class MailBox {
     
         /** Add a message to the mailbox. Notify user if logged in */
         public void put(Message m) {
-            if (((WebServer) _api.getWebserver()).hasLoginUser(_uid)) {
+            if (((WebServer) _conf.getWebserver()).hasLoginUser(_uid)) {
                 if (!m.outgoing) { 
                     m.status = 1;
-                    _api.getWebserver().notifyUser(_uid, 
+                    _conf.getWebserver().notifyUser(_uid, 
                         new ServerConfig.Notification("chat", m.from, m.text, m.time, NOT_EXPIRE));
                 }
-                _psub.put("messages:"+_uid, m); 
             }
+             _psub.put("messages:"+_uid, m); 
             _messages.add(m);
             clean();
         }
@@ -183,7 +183,7 @@ public abstract class MailBox {
             for (Message m: getMessages())
                 if (!m.outgoing && m.status == 0) {
                     m.status = 1;
-                    _api.getWebserver().notifyUser(_uid, 
+                    _conf.getWebserver().notifyUser(_uid, 
                         new ServerConfig.Notification("chat", m.from, m.text, m.time, NOT_EXPIRE));
                 }
         }
@@ -207,13 +207,15 @@ public abstract class MailBox {
     
     
     
+    
+    
     /** Proxy for a group of mailboxes */
     
     public static class Group extends MailBox implements Serializable {
         private List<MailBox> _boxes = new ArrayList<MailBox>(); 
         
-        public Group(AprsServerConfig api) {
-            _api = api;
+        public Group(AprsServerConfig conf) {
+            _conf = conf;
         }
         
         /** Add user's box to group */
@@ -247,10 +249,9 @@ public abstract class MailBox {
         /* 
          * Subscribe to APRS messages addressed to user 
          * (registered as callsign@APRS). 
-         * FIXME: Need to send a packet to anounce...
          */
         addr = addr.split("@")[0].toUpperCase();
-        _api.getMsgProcessor().subscribe(
+        _conf.getMsgProcessor().subscribe(
             addr, (sender, recipient, text) -> {
                 put(new Message(sender.getIdent()+"@aprs", recipient, text)); 
                 return true;
@@ -267,10 +268,12 @@ public abstract class MailBox {
         for (String addr: _addr) {
             _addressMapping.remove(addr);
             if (addr.matches(".*@(aprs|APRS|Aprs)"))
-               _api.getMsgProcessor().unsubscribe( addr.split("@")[0].toUpperCase() );
+               _conf.getMsgProcessor().unsubscribe( addr.split("@")[0].toUpperCase() );
         }
         _addr.clear();
     }
+    
+    
     
     
     
@@ -278,32 +281,36 @@ public abstract class MailBox {
      * STATIC METHODS 
      *******************************************************/
     
-    public static void init(AprsServerConfig api) {
-        _api = api;
+    private static String _encryptTo2;
+    
+    public static void init(AprsServerConfig conf) {
+        _conf = conf;
         
-        _file = api.getProperty("mailbox.file", "mailbox.dat");
+        /* FIXME: Should be possible to override the encrypt setting in UI */
+        _encryptTo2 = _conf.getProperty("remotectl.encrypt", "");
+        _file = conf.getProperty("mailbox.file", "mailbox.dat");
         if (_file.charAt(0) != '/')
            _file = System.getProperties().getProperty("datadir", ".")+"/"+_file;   
         restore();
         
-        if (api.getRemoteCtl() == null)
+        if (conf.getRemoteCtl() == null)
             return;
             
         /* Handler for incoming messages */    
-        api.getRemoteCtl().setMailbox( (sender, recipient, text) -> {
+        conf.getRemoteCtl().setMailbox( (sender, recipient, text) -> {
             String[] tc = text.split(" ", 2); 
             String[] addr = tc[0].split(">", 2);
             return putMessage(new Message(addr[0], addr[1], tc[1]));
         });
         
         /* Handler for user-logins on other nodes */
-        api.getRemoteCtl().setUserCallback( (node, user) -> {
+        conf.getRemoteCtl().setUserCallback( (node, user) -> {
             for (MailBox box: _addressMapping.values())
                 box.archiveSetReceived(user);
         });  
         
         /* Handler for user-logins */
-        ((WebServer) api.getWebserver()).onLogin( (user) -> {
+        ((WebServer) conf.getWebserver()).onLogin( (user) -> {
             /* Notify other user's mailboxes that user has received messages (if any) */
             for (MailBox box: _addressMapping.values())
                 box.archiveSetReceived(user);
@@ -330,8 +337,8 @@ public abstract class MailBox {
     /**
      * Send a message. 
      */
-    public static boolean postMessage(AprsServerConfig api, String from, String to, String txt) {
-        return postMessage(api, new Message(from, to, txt));
+    public static boolean postMessage(AprsServerConfig conf, String from, String to, String txt) {
+        return postMessage(conf, new Message(from, to, txt));
     }
 
     
@@ -340,25 +347,35 @@ public abstract class MailBox {
      * Send a message. 
      * Return false if message could not be delivered (unknown to-address). 
      */
-    public static boolean postMessage(AprsServerConfig api, Message msg) {
+    public static boolean postMessage(AprsServerConfig conf, Message msg) {
         if (msg.time==null)
             msg.time = new Date();
             
         /* If there is a @-part of the address, it is remote */
-        String[] addr = msg.to.split("@", 2);
-        if (addr.length > 1 && null!= api.getRemoteCtl() && addr[1].toUpperCase().equals(api.getRemoteCtl().getMycall())) {
+        String[] addr1 = msg.to.split("@", 2);
+        String[] addr2 = addr1[1].split("/", 2); 
+        String[] addr = new String[ addr1.length==1 ? 1 : (addr2.length==1 ? 2 : 3)];
+        
+        addr[0] = addr1[0].trim();
+        if (addr.length > 1)
+            addr[1] = addr2[0].trim();
+        if (addr.length > 2)
+            addr[2] = addr2[1].trim();
+        
+        /* Check if @ address is this server */
+        if (addr.length > 1 && null!= conf.getRemoteCtl() && addr[1].toUpperCase().equals(conf.getRemoteCtl().getMycall())) {
             addr[1]=null;
             msg.to = addr[0];
         }
             
         if (addr.length > 1 && addr[1] != null) {
-            if (!postRemoteMessage(api, addr, msg)) 
+            if (!postRemoteMessage(conf, addr, msg)) 
                 return false;
         }
         else if (!putMessage(msg))
             return false;
             
-        int status = (((WebServer) api.getWebserver()).hasLoginUser(addr[0]) ? 1 : 2);
+        int status = (((WebServer) conf.getWebserver()).hasLoginUser(addr[0]) ? 1 : 2);
         archiveSent(_addressMapping.get(msg.from), msg, status);
         return true;
     }
@@ -376,8 +393,8 @@ public abstract class MailBox {
          */
         MailBox box = _addressMapping.get(msg.to);
         
-        if (box == null && _api.getWebserver().userDb().hasUser(msg.to)) {
-            box = new User(_api, msg.to); 
+        if (box == null && _conf.getWebserver().userDb().hasUser(msg.to)) {
+            box = new User(_conf, msg.to); 
             box.addAddress(msg.to);
         }    
         if (box != null)
@@ -410,21 +427,19 @@ public abstract class MailBox {
     /**
      * Send message to another server or elsewhere depending on the @-field. 
      */
-    private static boolean postRemoteMessage(AprsServerConfig api, String[] addr, Message msg) {
+    private static boolean postRemoteMessage(AprsServerConfig conf, String[] addr, Message msg) {
     
         if (addr[1].matches("APRS|aprs|Aprs")) {
             /* 
              * Message should be sent as a raw APRS message 
-             * FIXME: Check that from address is a valid callsign.
-             * FIXME: Should we use sequence numbering and ack? 
              */ 
             MailBox.User mb = (MailBox.User) _addressMapping.get(msg.from+"@aprs");
             archiveSent(mb, msg, 0); 
-            api.getMsgProcessor().sendRawMessage(msg.from, msg.text, addr[0].toUpperCase());  
+            conf.getMsgProcessor().sendRawMessage(msg.from, msg.text, addr[0].toUpperCase());  
             return true; 
         }
         else {
-            if (api.getRemoteCtl() == null)
+            if (conf.getRemoteCtl() == null)
                 return false;
 
             /* 
@@ -435,26 +450,28 @@ public abstract class MailBox {
             msg.to = addr[0]+"@"+addr[1];
             MailBox.User mb = (MailBox.User) _addressMapping.get(msg.from);
             Message m2 = archiveSent(mb, msg, 0); 
-            msg.from = msg.from+"@"+api.getRemoteCtl().getMycall();
+            msg.from = msg.from+"@"+conf.getRemoteCtl().getMycall();
+
+            var encr = addr[1].matches(_encryptTo2) || (addr.length > 2 && addr[2].matches("e|E|encrypt|ENCRYPT"));
             
-            api.getMsgProcessor().sendMessage(addr[1], "MSG "+msg.from+">"+addr[0]+" "+msg.text, 
-                true, true, true, new MessageProcessor.Notification() {
+            conf.getMsgProcessor().sendMessage(addr[1], "MSG "+msg.from+">"+addr[0]+" "+msg.text, 
+                true, true, encr, new MessageProcessor.Notification() {
                     MailBox.User mb_ = mb;
                     Message m2_ = m2;
                     
                     /* Handler to be called if failure (a REJ is received) */
                     public void reportFailure(String id, String mtext) {
-                        api.log().info("MailBox","Delivery failed: msgid="+msg.msgId+", node="+id);
+                        conf.log().info("MailBox","Delivery failed: msgid="+msg.msgId+", node="+id);
                         mb_.setStatus(m2_, -1, "Delivery failed: "+id);
                     }
                 
                     /* 
-                     * Handler to be called if success (an ACK is received). If recipient is 
+                     * Handler to be called if success (an ACK is received). If recipient (on a PS instance) is 
                      * logged in we assume that the message is deliered to him/her 
                      */
                     public void reportSuccess(String id, String mtext) {
-                        int status = (api.getRemoteCtl().hasUser(addr[1], msg.to) ? 1 : 2);
-                        api.log().info("MailBox", "Delivery confirmed: msgid="+msg.msgId+", to="+msg.to+", status="+status);
+                        int status = ((conf.getRemoteCtl().hasUser(addr[1], msg.to) ||  msg.to.matches("(user|USER)@.*")) ? 1 : 2);
+                        conf.log().info("MailBox", "Delivery confirmed: msgid="+msg.msgId+", to="+msg.to+", status="+status);
                         mb_.setStatus(m2_, status, (status == 1 ? "Delivery confirmed: " : "Awaiting user login: ")+id);
                     }
                 });
@@ -484,7 +501,7 @@ public abstract class MailBox {
                     boxes.add(mb);
                     ofs.writeObject(mbu.getUid());
                     ofs.writeInt(mbu.size());
-                    _api.log().info("MailBox", "Saving mailbox: "+mbu.getUid()+", "+mbu.size()+" messages");
+                    _conf.log().info("MailBox", "Saving mailbox: "+mbu.getUid()+", "+mbu.size()+" messages");
                     for (Message x: mbu.getMessages())
                         ofs.writeObject(x);
                 }
@@ -493,7 +510,7 @@ public abstract class MailBox {
         }
         catch (Exception e) {
             e.printStackTrace();
-            _api.log().warn("MailBox", "Cannot save data: "+e);
+            _conf.log().warn("MailBox", "Cannot save data: "+e);
         } 
     }
     
@@ -509,8 +526,8 @@ public abstract class MailBox {
             for (i=0; i < boxes; i++) {
                 String uid = (String) ifs.readObject();
                 int nmsgs = ifs.readInt();
-                MailBox.User mb = new MailBox.User(_api, uid);
-                _api.log().info("MailBox", "Restoring mailbox: "+uid+", "+nmsgs+" messages");
+                MailBox.User mb = new MailBox.User(_conf, uid);
+                _conf.log().info("MailBox", "Restoring mailbox: "+uid+", "+nmsgs+" messages");
                 _addressMapping.put(uid, mb);
                 for (int j=0; j<nmsgs; j++)
                     mb._messages.add((Message) ifs.readObject());
@@ -518,14 +535,14 @@ public abstract class MailBox {
             ifs.close();
         }
         catch (EOFException e) {
-            _api.log().warn("MailBox", "Unexpected EOF. _nuserboxes is wrong?");
+            _conf.log().warn("MailBox", "Unexpected EOF. _nuserboxes is wrong?");
             try {ifs.close();} catch (Exception x) {};
         }
         catch (FileNotFoundException e) {
-            _api.log().debug("MailBox", "File not found: "+_file);
+            _conf.log().debug("MailBox", "File not found: "+_file);
         }
         catch (Exception e) {
-            _api.log().warn("MailBox", "Cannot restore data: "+e);
+            _conf.log().warn("MailBox", "Cannot restore data: "+e);
             e.printStackTrace();
         }
     }

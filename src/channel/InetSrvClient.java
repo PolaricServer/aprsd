@@ -296,7 +296,8 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
      */
     public boolean sendPacket(AprsPacket p) {
         if (_login && _filter != null && _filter.test((p))) {
-            _writer.println(p.toString());
+            _writer.print(p.toString());
+            _writer.print("\r\n");
             _writer.flush();
             _txpackets++;
             return true;

@@ -115,10 +115,11 @@ public class InetChannel extends TcpChannel
             p.via = "TCPIP*";
         }
         if (_out != null) {
-            _out.println(p.from+">"+p.to + 
+            _out.print(p.from+">"+p.to + 
                 ((p.via != null && p.via.length() > 0) ? ","+p.via : "") + 
                 ":" + p.report );
                 /* Should type char be part of report? */
+            _out.print("\r\n");
             _out.flush();
             _sent++;
             return true;

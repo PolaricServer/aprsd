@@ -106,6 +106,7 @@ public class MyWebServer extends WebServer {
         /* Called at login when user-session is created */
         onLogin( u-> {
             _conf.log().debug("MyWebServer", "Login: "+u);
+            
             if (_rctl != null)
                 _rctl.sendRequestAll("USER", u+"@"+_rctl.getMycall(), null);
         });
@@ -122,10 +123,15 @@ public class MyWebServer extends WebServer {
         /* Called to create and close a session-object for user-login. Close is called a week after session-close */
         createUserSes( u-> {
             MailBox.User mb = (MailBox.User) MailBox.get(u);
-            if (mb == null) {
+            if (mb == null) 
                 mb = new MailBox.User(_conf, u);
-                mb.addAddress(u);
-            }
+            
+            mb.addAddress(u);
+            var udb = authService().userDb(); 
+            String callsign = udb.get(u).getCallsign();
+            if (callsign != null)
+                mb.addAddress(callsign+"@aprs");
+            
             return new UserSessionInfo(u, mb);
         });
         

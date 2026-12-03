@@ -60,10 +60,13 @@ public class MessageProcessor implements Runnable, Serializable
       String msgtext;
       Date time;
       Notification not;
+      boolean encrypt;
       int retry_cnt = 0;
       boolean deleted = false;
+      OutMessage(String mid, String rec, String mtext, String msg, Notification n, boolean encr)
+        { msgid = mid; recipient = rec; msgtext = mtext; message = msg; time = new Date(); not=n; encrypt=encr;}
       OutMessage(String mid, String rec, String mtext, String msg, Notification n)
-        { msgid = mid; recipient = rec; msgtext = mtext; message = msg; time = new Date(); not=n; }
+        { msgid = mid; recipient = rec; msgtext = mtext; message = msg; time = new Date(); not=n; encrypt = false;}
    }
 
    
@@ -441,9 +444,13 @@ public class MessageProcessor implements Runnable, Serializable
       String message = (recipient+ "         ").substring(0,9) + ":" + text + mac
                        + (msgid != null ? "{"+msgid : "");
       if (acked)
-         _outgoing.put(msgid, new OutMessage(msgid, recipient, text, message, not));                      
+         _outgoing.put(msgid, new OutMessage(msgid, recipient, text, message, not, encrypt||encpart));                      
       sendPacket(message, recipient, (encrypt||encpart));
       
+     try {
+        Thread.sleep(100);
+     }catch (Exception e) {}
+     
       /* IF message is split, send the next part */
       if (nextPart != null && !encpart)
          sendMessage(recipient, nextPart, true, false, false, null, true);
@@ -617,7 +624,7 @@ public class MessageProcessor implements Runnable, Serializable
                     }
                     else {
                         /* Re-send message */
-                        sendPacket(m.message, m.recipient);
+                        sendPacket(m.message, m.recipient, m.encrypt);
                         m.time = t;
                         m.retry_cnt++;
                     } 
