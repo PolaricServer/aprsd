@@ -371,7 +371,7 @@ public class SysAdminApi extends ServerBase {
             List<ClientInfo> res = new ArrayList<ClientInfo>();
             
             for ( WsNotifier.Client x : ws.getJsonMapUpdater().clients()) {
-                res.add(new ClientInfo(x.created(), x.uid(), x.nIn(), x.nOut(), x.userName(), x.isMobile()));
+                res.add(new ClientInfo(x.created(), x.clientIp(), x.nIn(), x.nOut(), x.userName(), x.isMobile()));
             }
             ctx.json(res);
         });

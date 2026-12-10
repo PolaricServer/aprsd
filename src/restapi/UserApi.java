@@ -46,6 +46,8 @@ public class UserApi extends ServerBase {
     }
     
     
+    
+    
     /* 
      * User info as it is sent to clients. 
      */
@@ -195,8 +197,11 @@ public class UserApi extends ServerBase {
          ************************************************/
         a.get("/loginusers", (ctx) -> {
             List<String> us = new ArrayList<String>(); 
+            /* Local users */
             for (String name : ((WebServer)_conf.getWebserver()).loginUsers())
                 us.add(name);
+            
+            /* Remote users */
             if (((AprsServerConfig)_conf).getRemoteCtl() != null) 
                 for (String name: ((AprsServerConfig)_conf).getRemoteCtl().getUsers())
                     us.add(name);
@@ -206,7 +211,7 @@ public class UserApi extends ServerBase {
         
         
         /******************************************
-         * Get a list of users. 
+         * Get a list of usernames. 
          ******************************************/
         a.get("/usernames", (ctx) -> {
             List<String> ul = new ArrayList<String>();
