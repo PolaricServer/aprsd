@@ -134,7 +134,8 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
      */
     protected void getLogin() throws IOException {
        /*
-        * Format:  user mycall[-ss] pass passcode[ vers softwarename softwarevers[ UDP udpport][ servercommand]] 
+        * Format:  user mycall[-ss][ pass passcode][ vers softwarename softwarevers][ encrypt salt][ servercommand] 
+        * The optional settings (pass, vers, encrypt) can be given in any order. 
         * See http://www.aprs-is.net/connecting.aspx
         */
         String line = "";
@@ -175,14 +176,7 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
             if (_userid != null && !_userid.matches("NOCALL"))
                 _chan.addLogin(_userid);
             
-            if (x.length > 3 && x[2].matches("pass|PASS"))
-                verify(_userid, x[3]);
-            if (x.length > 6 && x[4].matches("vers|VERS"))
-                _software = x[5]+" "+x[6];
-            if (x.length > 9 && x[7].matches("encrypt|ENCRYPT"))
-                setEncrypted(x[8]);    
-                
-                
+            getLoginOptions(x);
                 
             if (_filt != null && !_filt.equals(""))
                 _filter = AprsFilter.createFilter(_filt, _userid);
@@ -208,6 +202,37 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
         catch (SocketTimeoutException e) {
             _writer.println("# Timeout - login failed");
             _writer.flush();
+        }
+    }
+    
+    
+    /**
+     * Parse the optional settings that may follow the userid in a login string: 
+     *   PASS passcode
+     *   VERS softwarename softwarevers
+     *   ENCRYPT salt
+     * They are all optional and may be given in any order. A setting with too few 
+     * arguments is ignored. Unknown words are skipped.
+     * @param x The login string split into words. x[0] is USER and x[1] is the userid.
+     */
+    private void getLoginOptions(String[] x) {
+        int i = 2;
+        while (i < x.length) {
+            String key = x[i];
+            if (key.equalsIgnoreCase("pass") && i+1 < x.length) {
+                verify(_userid, x[i+1]);
+                i += 2;
+            }
+            else if (key.equalsIgnoreCase("vers") && i+2 < x.length) {
+                _software = x[i+1]+" "+x[i+2];
+                i += 3;
+            }
+            else if (key.equalsIgnoreCase("encrypt") && i+1 < x.length) {
+                setEncrypted(x[i+1]);
+                i += 2;
+            }
+            else
+                i++;
         }
     }
     
