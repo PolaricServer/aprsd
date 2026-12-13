@@ -163,6 +163,7 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
                 break;
             }
 
+            /* User login with (optional) passcode, software version and request to encrypt */
             if (x[0].matches("user|USER")) {
                 _userid = x[1].toUpperCase();
                 if (_userid != null && !_userid.matches("NOCALL") && _chan.hasLogin(_userid)) {
@@ -178,6 +179,10 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
                 verify(_userid, x[3]);
             if (x.length > 6 && x[4].matches("vers|VERS"))
                 _software = x[5]+" "+x[6];
+            if (x.length > 9 && x[7].matches("encrypt|ENCRYPT"))
+                setEncrypted(x[8]);    
+                
+                
                 
             if (_filt != null && !_filt.equals(""))
                 _filter = AprsFilter.createFilter(_filt, _userid);
@@ -189,7 +194,7 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
                 _writer.println("#");
                 _writer.flush();
             }
-            if (_software.matches( "Polaric\\-APRSD (([01].+)|((2\\.[0-9])(\\+)?))" )) {
+            if (_software.matches( "Polaric\\-APRSD (([01].+)|((2\\.([0-9])|(1[0-1]))(\\+)?))" )) {
                 log.info(null, "Login rejected - software is too old: "+_userid);
                 return;
             }
@@ -206,6 +211,10 @@ public class InetSrvClient extends InetSrvChannel.Client implements Runnable
         }
     }
     
+    
+    private void setEncrypted(String salt) {
+        /* TBD */
+    }
     
     
     protected String[] getFiltCmd(String line) {
